@@ -28,6 +28,11 @@ const tabs = [
   { value: 'inference', label: 'Inference', icon: 'mdi mdi-image-multiple-outline' },
   { value: 'guide', label: 'Guide', icon: 'mdi mdi-book-open-variant' },
 ]
+const isMobile = ref(false)
+let mq: MediaQueryList | null = null
+function syncMobile() {
+  isMobile.value = !!mq?.matches
+}
 const tabComponents: Record<string, any> = {
   workspace: WorkspaceTab,
   train: TrainTab,
@@ -58,6 +63,9 @@ function toggleMode() {
 
 let timer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
+  mq = window.matchMedia('(max-width: 900px)')
+  syncMobile()
+  mq.addEventListener?.('change', syncMobile)
   const params = new URLSearchParams(window.location.search)
   const qtab = params.get('tab')
   if (qtab && tabComponents[qtab]) studio.tab = qtab
@@ -71,6 +79,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
+  mq?.removeEventListener?.('change', syncMobile)
 })
 
 const activeLabel = computed(() => {
@@ -95,7 +104,7 @@ const gpuLabel = computed(() => {
           </div>
         </div>
         <nav class="studio-nav">
-          <ZenToggleGroup v-model="studio.tab" :options="tabs" />
+          <ZenToggleGroup v-model="studio.tab" :options="tabs" :collapse="isMobile" :size="isMobile ? 'sm' : 'md'" />
         </nav>
         <div class="top-right">
           <span class="runtime-pill" :class="{ ok: studio.runtime.gpu?.available }" :title="gpuLabel">

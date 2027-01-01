@@ -679,15 +679,190 @@ body {
     min-width: 106px;
   }
 }
-@media (max-width: 920px) {
-  .brand-text {
-    display: none;
+
+/* ------------------------------------------------------------------ mobile / portrait */
+@media (max-width: 900px) {
+  body {
+    overflow: hidden;
+  }
+  .studio-shell {
+    height: 100dvh;
+    width: 100vw;
+  }
+  .studio-top {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    min-height: 0;
+  }
+  .brand {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .brand-lotus {
+    width: 22px;
+    height: 22px;
+  }
+  .brand-name {
+    font-size: 13px;
+  }
+  .top-right {
+    order: 2;
+    gap: 4px;
+  }
+  .theme-select {
+    min-width: 92px;
   }
   .studio-nav {
+    order: 3;
+    flex: 1 0 100%;
     justify-content: flex-start;
     overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 1px;
+    scrollbar-width: none;
   }
+  .studio-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .studio-nav .zen-tg {
+    flex: none;
+    width: max-content;
+    max-width: none;
+  }
+  .studio-main {
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tab-root {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .tab-root > .zen-split {
+    flex-direction: column !important;
+    height: auto !important;
+    min-height: 0;
+    overflow: visible;
+  }
+  .tab-root .zen-split > .zsp-pane {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  .tab-root .zen-split > .zsp-gutter {
+    display: none !important;
+  }
+  .tab-root .zen-view {
+    height: auto !important;
+    min-height: 0;
+    overflow: visible;
+  }
+  .tab-root .zen-view-body.fill {
+    flex: none;
+    min-height: 0;
+    height: auto;
+    overflow: visible;
+  }
+  .tab-root .zen-scroll {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  .pane-pad {
+    padding: 8px 9px 14px;
+  }
+  .pane-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 7px 9px;
+    box-shadow: 0 -6px 16px color-mix(in srgb, var(--zen-bg) 72%, transparent);
+  }
+  .pane-footer .zen-btn {
+    flex: 1 1 auto;
+  }
+  .form-grid,
+  .form-grid.three {
+    grid-template-columns: 1fr;
+  }
+  .img-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px;
+  }
+  .status-card {
+    padding: 8px;
+  }
+  .card-head,
+  .section-title {
+    flex-wrap: wrap;
+  }
+  .check-row {
+    align-items: center;
+  }
+  .check-note {
+    word-break: break-word;
+  }
+  .kv-grid {
+    grid-template-columns: 1fr;
+  }
+  .guide-hero {
+    align-items: flex-start;
+    padding: 10px;
+  }
+  .guide-lotus {
+    width: 38px;
+    height: 38px;
+  }
+  .studio-taskbar {
+    min-height: 26px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+  .task-left .task-sep,
+  .task-left .mdi-palette-outline,
+  .task-left span:nth-of-type(3),
+  .task-left span:nth-of-type(4),
   .task-right {
     display: none;
+  }
+  .task-center {
+    justify-content: flex-end;
+  }
+  .task-path {
+    display: none;
+  }
+  .status-banner {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-text {
+    display: flex;
+  }
+  .runtime-pill {
+    display: none;
+  }
+  .top-right {
+    margin-left: auto;
+  }
+  .theme-select {
+    min-width: 104px;
+  }
+  .task-left {
+    gap: 4px;
+  }
+  .task-brand {
+    font-size: 9.5px;
+  }
+  .section-title {
+    font-size: 9.5px;
   }
 }

@@ -21,6 +21,8 @@ The frontend lives in `training/webui/frontend/` and uses:
 - **`@mdi/font`** for the Material Design Icons the ZenKit components use.
 - A compact taskbar at the bottom, panel header bars, dense 28px controls, and a dot-grid workspace background matching ZenKit's layout conventions.
 
+The layout is responsive: below 900px the ZenKit split panes stack vertically, the nav collapses to icon + active label, form grids become single-column, and image grids drop to two columns; verified at 390×844 and 360×800 with no horizontal overflow.
+
 The built frontend is committed under `training/webui/frontend/dist/` so Colab does not need Node.js at runtime. To rebuild:
 
 ```bash
