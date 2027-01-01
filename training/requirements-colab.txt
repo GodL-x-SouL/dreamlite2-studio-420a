@@ -1,0 +1,11 @@
+# Colab already ships torch; install the rest on top.
+diffusers>=0.35
+peft
+safetensors
+pillow
+numpy
+tqdm
+huggingface_hub
+einops
+# DreamLite2's Qwen3.5 text encoder needs a Transformers with Qwen3.5 support.
+transformers>=5.16.1
