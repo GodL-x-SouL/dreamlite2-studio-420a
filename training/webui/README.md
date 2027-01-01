@@ -171,4 +171,9 @@ Tested locally and on Colab T4:
 - `py_compile` clean for all Python WebUI/training/export scripts; `npm run build` clean for the Vue frontend.
 - **Real screenshots** captured with headless Chrome at 1440×900 for all six tabs and multiple ZenKit themes (Midnight, Isotope, Tokyo Night); ZenKit components, icons, theme tokens, taskbar and panel layout render as expected.
 - Workspace APIs tested end-to-end: folder creation, path validation, dataset inspection (160 samples, 16 preview images) and image media serving.
-- Earlier backend runtime tests on Colab T4: Mobile training with live preview samples (`metrics.jsonl`, adapter, `sample_01.png` + manifest), merge → Android DLPK export (all 200 LoRA target weights patched, DLPK hashes verified, ONNX Runtime finite output), and Inference Studio (Mobile merged bundle loaded in 13.1s, 512×512 4-step image in 2.8s with PNG + JSON metadata).
+- **ZenKit server API smoke test on Colab T4** (cloned repo, public cloudflared tunnel, HTTP 200):
+  - `/api/train/start` → exit 0 in 45s, 1 metric point, 1 preview sample + `manifest.json`, sample media served 200.
+  - `/api/merge/start` (bf16) → exit 0 in 66s, merged Mobile bundle created.
+  - `/api/export/start` → exit 0 in 126s, **200/200 changed LoRA keys patched**, DLPK repacked and all hashes verified.
+  - `/api/inference/generate` → HTTP 200, Mobile merged bundle loaded in 13.7s and generated a 512×512, 4-step image in 2.5s; PNG + JSON metadata saved and media served 200.
+- The deployed ZenKit UI was screenshotted from the public Colab tunnel (GPU pill shows Tesla T4) and from local headless Chrome across all tabs/themes.

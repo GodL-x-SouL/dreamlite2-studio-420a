@@ -146,7 +146,7 @@ def main() -> None:
     ap.add_argument("--no-mount-drive", dest="mount_drive", action="store_false")
     ap.add_argument("--share", dest="share", action="store_true", default=os.environ.get("DL2_SHARE", "0") == "1")
     ap.add_argument("--no-share", dest="share", action="store_false")
-    ap.add_argument("--port", type=int, default=int(os.environ.get("GRADIO_SERVER_PORT", os.environ.get("PORT", "7860"))))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("STUDIO_PORT", os.environ.get("PORT", "7860"))))
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--upstream", default=UPSTREAM_DEFAULT)
     args = ap.parse_args()
