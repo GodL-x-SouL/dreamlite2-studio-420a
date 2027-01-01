@@ -24,12 +24,14 @@ ANDROID_FILE = "DreamLite2-android-model-v1.bin"
 
 
 def default_paths() -> dict[str, str]:
-    root = "/content/drive/MyDrive/DreamLite2-Training"
+    root = str(os.environ.get("DL2_WORKSPACE_ROOT", "/content/drive/MyDrive/DreamLite2-Training")).strip().rstrip("/") or "/content/drive/MyDrive/DreamLite2-Training"
+    repo = str(os.environ.get("DL2_REPO", "/content/DreamLite2")).strip().rstrip("/") or "/content/DreamLite2"
+    models = str(os.environ.get("DL2_MODELS_DIR", f"{repo}/models")).strip().rstrip("/") or f"{repo}/models"
     return {
         "root": root,
-        "dreamlite_repo": "/content/DreamLite2",
-        "base_checkpoint": "/content/DreamLite2/models/DreamLite2-base",
-        "mobile_checkpoint": "/content/DreamLite2/models/DreamLite2-mobile",
+        "dreamlite_repo": repo,
+        "base_checkpoint": f"{models}/DreamLite2-base",
+        "mobile_checkpoint": f"{models}/DreamLite2-mobile",
         "dataset_dir": f"{root}/dataset",
         "adapter_dir": f"{root}/adapters/run1",
         "cache_dir": f"{root}/cache",

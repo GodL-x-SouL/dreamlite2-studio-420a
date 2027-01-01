@@ -90,12 +90,16 @@ The repo is public: [GodL-x-SouL/dreamlite2-studio-420a](https://github.com/GodL
 
 ### Notebook
 
-Open `training/webui/DreamLite2_Studio_Colab.ipynb` in Colab (T4 GPU runtime) and run the cells:
+Open `training/webui/DreamLite2_Studio_Colab.ipynb` in Colab (T4 GPU runtime). It is a six-cell form notebook styled after `CompacTela.ipynb`: every cell paints a dark output card (status pill, rows, footer) and captures subprocess output inside the card log, so raw pip/git/server text does not spill into the notebook.
 
-1. Mount Google Drive.
-2. Clone the repo to `/content/DreamLite2-Studio`.
-3. `pip install -r training/webui/requirements-webui.txt`.
-4. Run `colab_launch.py --download-models mobile --share` (or `both` to train on Base + merge into Mobile). It clones `bytedance/DreamLite2` to `/content/DreamLite2` if missing, downloads requested checkpoints, starts the FastAPI server and opens a `cloudflared` quick tunnel; watch for `PUBLIC_URL=https://…trycloudflare.com`.
+1. **01 · Install** — clones/updates `/content/DreamLite2-Studio` and `bytedance/DreamLite2`, installs `requirements-webui.txt`, verifies CUDA/imports/frontend dist, and prepares `cloudflared`.
+2. **02 · Models** — downloads the official Base and/or Mobile checkpoint bundles from `ByteDance/DreamLite2` onto fast Colab disk, with live progress inside the card. `HF_TOKEN` can come from Colab Secrets if needed.
+3. **03 · Google Drive** — mounts Drive, creates the workspace folders first-handedly (`dataset`, `adapters/run1`, `cache`, `samples`, `merged/*`, `android/base`, `inference`, `logs`), and writes the root marker used by Launch. Toggle `use_gdrive=False` for local session storage, or set `workspace_root` to override the path.
+4. **04 · Dataset** — inspects `<workspace>/dataset` (images, metadata.jsonl/captions.jsonl/pairs.jsonl or `.txt` sidecars, mode, first sample) or optionally accepts a `.zip` upload.
+5. **05 · Launch** — starts FastAPI on the chosen port with `DL2_WORKSPACE_ROOT`, `DL2_REPO` and `DL2_MODELS_DIR` from the earlier cells. `cloudflare_tunnel=True` opens a verified `https://*.trycloudflare.com` quick tunnel; `colab_proxy=True` embeds the official Google-authenticated Colab iframe. The launch card shows a live server log, the public link and a security warning; interrupt the cell to stop the server and tunnel cleanly.
+6. **06 · Cleanup** — stops any studio/tunnel launched by cell 05 and clears the notebook `/tmp` markers only. Models, repo, workspace data and Google Drive are never deleted.
+
+The server's default paths honor `DL2_WORKSPACE_ROOT`, `DL2_REPO` and `DL2_MODELS_DIR`, so the Workspace tab opens on the same root created by cell 03 and the checkpoints downloaded by cell 02. The older one-command `colab_launch.py --download-models mobile --share` flow still works for a manual cell.
 
 ### Manual cell
 

@@ -27,8 +27,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-UPSTREAM_DEFAULT = "/content/DreamLite2"
-MODELS_DEFAULT = "/content/DreamLite2/models"
+UPSTREAM_DEFAULT = os.environ.get("DL2_REPO", "/content/DreamLite2")
+MODELS_DEFAULT = os.environ.get("DL2_MODELS_DIR", f"{UPSTREAM_DEFAULT}/models")
 
 
 def log(msg: str) -> None:
@@ -158,22 +158,11 @@ def main() -> None:
     ensure_frontend()
 
     os.environ.setdefault("DL2_REPO", args.upstream)
+    os.environ.setdefault("DL2_MODELS_DIR", MODELS_DEFAULT)
     os.environ["STUDIO_PORT"] = str(args.port)
 
     sys.path.insert(0, str(HERE))
     import server
-
-    # Keep model defaults aligned with the actual Colab paths.
-    original_defaults = server.backend.default_paths
-
-    def colab_defaults():
-        d = original_defaults()
-        d["dreamlite_repo"] = str(args.upstream)
-        d["base_checkpoint"] = f"{MODELS_DEFAULT}/DreamLite2-base"
-        d["mobile_checkpoint"] = f"{MODELS_DEFAULT}/DreamLite2-mobile"
-        return d
-
-    server.backend.default_paths = colab_defaults
 
     tunnel = None
     if args.share:
