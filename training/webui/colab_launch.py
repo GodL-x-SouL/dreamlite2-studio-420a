@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""One-command Colab launcher for DreamLite2 Studio.
+"""One-command Colab launcher for the ZenKit-based DreamLite2 Studio.
 
-Run from a Colab cell after uploading the training folder:
+Run from a Colab cell after cloning the repo:
 
     !python /content/DreamLite2-Studio/training/webui/colab_launch.py --share
 
 Optional flags:
     --download-models base|mobile|both|none   (default: none)
     --mount-drive / --no-mount-drive          (default: mount if possible)
-    --share / --no-share                      (default: share)
+    --share / --no-share                      (default: no share; --share opens a cloudflared quick tunnel)
     --port 7860
 """
 
@@ -16,8 +16,13 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
+import re
+import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -77,57 +82,111 @@ def download_models(which: str, models_dir: Path) -> None:
         log(f"Downloaded {name} -> {dest}")
 
 
+def ensure_frontend() -> None:
+    dist = HERE / "frontend" / "dist" / "index.html"
+    if dist.is_file():
+        log(f"Frontend build present: {dist.parent}")
+        return
+    frontend = HERE / "frontend"
+    npm = shutil.which("npm") or shutil.which("npm.cmd")
+    if not npm:
+        raise RuntimeError("Frontend dist is missing and npm is not installed; commit frontend/dist or install Node.js.")
+    log("Frontend dist missing; running npm install + build")
+    subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=str(frontend), check=True)
+    subprocess.run([npm, "run", "build"], cwd=str(frontend), check=True)
+
+
+def start_cloudflared(port: int) -> subprocess.Popen | None:
+    """Start a cloudflared quick tunnel and print the public URL when it appears."""
+    if platform.system().lower() != "linux" or platform.machine().lower() not in ("x86_64", "amd64"):
+        log("cloudflared auto-tunnel is only wired for Linux x86_64; skipping.")
+        return None
+    cache = Path.home() / ".cache" / "dreamlite-studio"
+    cache.mkdir(parents=True, exist_ok=True)
+    binary = cache / "cloudflared"
+    if not binary.is_file():
+        url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+        log("Downloading cloudflared for the public tunnel...")
+        try:
+            import urllib.request
+            with urllib.request.urlopen(url, timeout=90) as r, open(binary, "wb") as f:
+                shutil.copyfileobj(r, f)
+            binary.chmod(0o755)
+        except Exception as e:
+            log(f"Could not download cloudflared: {type(e).__name__}: {e}")
+            return None
+    proc = subprocess.Popen(
+        [str(binary), "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+    )
+
+    def pump():
+        found = False
+        try:
+            for line in proc.stdout or []:
+                clean = line.strip()
+                if clean:
+                    print(f"[tunnel] {clean}", flush=True)
+                if not found:
+                    m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", clean)
+                    if m:
+                        found = True
+                        print(f"\nPUBLIC_URL={m.group(0)}\n", flush=True)
+        except Exception:
+            pass
+
+    threading.Thread(target=pump, daemon=True).start()
+    return proc
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--download-models", choices=["none", "base", "mobile", "both"], default=os.environ.get("DL2_DOWNLOAD_MODELS", "none"))
     ap.add_argument("--mount-drive", dest="mount_drive", action="store_true", default=os.environ.get("DL2_MOUNT_DRIVE", "1") == "1")
     ap.add_argument("--no-mount-drive", dest="mount_drive", action="store_false")
-    ap.add_argument("--share", dest="share", action="store_true", default=os.environ.get("GRADIO_SHARE", "1") == "1")
+    ap.add_argument("--share", dest="share", action="store_true", default=os.environ.get("DL2_SHARE", "0") == "1")
     ap.add_argument("--no-share", dest="share", action="store_false")
-    ap.add_argument("--port", type=int, default=int(os.environ.get("GRADIO_SERVER_PORT", "7860")))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("GRADIO_SERVER_PORT", os.environ.get("PORT", "7860"))))
+    ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--upstream", default=UPSTREAM_DEFAULT)
     args = ap.parse_args()
 
     if args.mount_drive:
         mount_drive()
-    upstream = Path(args.upstream)
-    ensure_upstream(upstream)
+    ensure_upstream(Path(args.upstream))
     download_models(args.download_models, Path(MODELS_DEFAULT))
+    ensure_frontend()
 
-    # Keep model defaults aligned with the actual Colab paths.
-    os.environ.setdefault("DL2_REPO", str(upstream))
-    os.environ["GRADIO_SHARE"] = "1" if args.share else "0"
-    os.environ["GRADIO_SERVER_PORT"] = str(args.port)
+    os.environ.setdefault("DL2_REPO", args.upstream)
+    os.environ["STUDIO_PORT"] = str(args.port)
 
     sys.path.insert(0, str(HERE))
-    import backend
-    import app as studio
+    import server
 
-    backend.default_paths = lambda: {
-        **{
-            "root": "/content/drive/MyDrive/DreamLite2-Training",
-            "dreamlite_repo": str(upstream),
-            "base_checkpoint": f"{MODELS_DEFAULT}/DreamLite2-base",
-            "mobile_checkpoint": f"{MODELS_DEFAULT}/DreamLite2-mobile",
-            "dataset_dir": "/content/drive/MyDrive/DreamLite2-Training/dataset",
-            "adapter_dir": "/content/drive/MyDrive/DreamLite2-Training/adapters/run1",
-            "cache_dir": "/content/drive/MyDrive/DreamLite2-Training/cache",
-            "sample_dir": "/content/drive/MyDrive/DreamLite2-Training/samples",
-            "merged_base_dir": "/content/drive/MyDrive/DreamLite2-Training/merged/base-lora",
-            "merged_mobile_dir": "/content/drive/MyDrive/DreamLite2-Training/merged/mobile-lora",
-            "android_dir": "/content/drive/MyDrive/DreamLite2-Training/android",
-            "android_base_bundle": "/content/drive/MyDrive/DreamLite2-Training/android/base/DreamLite2-android-model-v1.bin",
-            "inference_dir": "/content/drive/MyDrive/DreamLite2-Training/inference",
-            "logs_dir": "/content/drive/MyDrive/DreamLite2-Training/logs",
-        }
-    }
-    studio.DEFAULTS = backend.default_paths()
+    # Keep model defaults aligned with the actual Colab paths.
+    original_defaults = server.backend.default_paths
 
-    log(f"Starting DreamLite2 Studio from {ROOT} (share={args.share}, port={args.port})")
-    demo = studio.build_ui()
-    demo.queue(default_concurrency_limit=4)
-    launch_kwargs = getattr(demo, "_studio_launch_kwargs", {})
-    demo.launch(server_name="0.0.0.0", server_port=args.port, share=args.share, show_error=True, **launch_kwargs)
+    def colab_defaults():
+        d = original_defaults()
+        d["dreamlite_repo"] = str(args.upstream)
+        d["base_checkpoint"] = f"{MODELS_DEFAULT}/DreamLite2-base"
+        d["mobile_checkpoint"] = f"{MODELS_DEFAULT}/DreamLite2-mobile"
+        return d
+
+    server.backend.default_paths = colab_defaults
+
+    tunnel = None
+    if args.share:
+        tunnel = start_cloudflared(args.port)
+        time.sleep(1.0)
+
+    log(f"Starting DreamLite2 Studio (ZenKit Vue + FastAPI) on http://{args.host}:{args.port}")
+    try:
+        import uvicorn
+        uvicorn.run(server.app, host=args.host, port=args.port, log_level="info")
+    finally:
+        if tunnel is not None and tunnel.poll() is None:
+            tunnel.terminate()
 
 
 if __name__ == "__main__":
