@@ -119,6 +119,7 @@ Notes:
 
 - Standard `attn_ffn` LoRAs map to the transformer ONNX nodes. `all_linear` may touch modules outside the Android graph; those keys are reported as `missing_changed` and only fail when **Strict** is enabled.
 - `dry_run` writes `mapping.json` and patched ONNX without repacking a DLPK.
+- Use the default `bf16` merge dtype for the cleanest export. Merging a bf16 checkpoint to `fp16` can round small non-LoRA weights and make them appear as extra changed keys; those are reported in `missing_changed` when the Android graph does not contain them.
 - Requires `onnx`, `onnxruntime` (optional for validation) and `huggingface_hub`.
 
 ## Inference Studio
@@ -132,8 +133,11 @@ Notes:
 
 ## Verification status
 
-Tested on Colab T4 (fresh session) with Gradio 6.33.1 and ONNX 1.24 / ONNX Runtime 1.32:
+Tested on Colab T4 with Gradio 6.33.1 and ONNX 1.24 / ONNX Runtime 1.32:
 
 - `py_compile` clean for all WebUI + training/export scripts.
-- UI builds (214 components, 18 dependencies), launches and serves HTTP 200 with Gradio 6 theming passed at launch (Gradio 5 still passes theme/css/js to Blocks).
-- Mobile checkpoint + Android DLPK runtime checks are run separately; see the thread delivery notes for the latest results.
+- UI builds (214 components, 18 dependencies), launches and serves HTTP 200; the page includes the ZenKit header/theme markup. Gradio 6 theming is passed at `launch()`; Gradio 5 still passes theme/css/js to `Blocks`.
+- Mobile training smoke test at 256px, rank 4, 1 step with live preview sampling: `metrics.jsonl`, `step-1`/`final` adapters and `samples/step-000001/sample_01.png` + `manifest.json` were produced; preview sampling took 0.5s.
+- Merge + Android export on the merged Mobile bundle: all 200 LoRA target weights were patched into the DLPK's ONNX `MatMulNBits` nodes (226 nodes total including small dtype-rounding changes); DLPK SHA-256 verification passed and ONNX Runtime produced finite output (cosine 0.999982 vs the original graph for the tiny 1-step LoRA).
+- Inference Studio: Mobile merged bundle loaded in 13.1s and generated a 512×512, 4-step image in 2.8s with PNG + JSON metadata.
+- Google Drive mount detection, folder creation, dataset inspection and path validation were exercised through the UI callbacks.
