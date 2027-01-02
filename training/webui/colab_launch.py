@@ -62,6 +62,7 @@ def download_models(which: str, models_dir: Path) -> None:
     if which == "none":
         return
     from huggingface_hub import snapshot_download
+    specs = {"DreamLite2-base": "base", "DreamLite2-mobile": "main"}
     targets = []
     if which in ("base", "both"):
         targets.append("DreamLite2-base")
@@ -69,15 +70,17 @@ def download_models(which: str, models_dir: Path) -> None:
         targets.append("DreamLite2-mobile")
     for name in targets:
         dest = models_dir / name
-        if dest.is_dir() and any(dest.iterdir()):
+        key_file = dest / "transformer" / "diffusion_pytorch_model.safetensors"
+        if key_file.is_file():
             log(f"Model already present: {dest}")
             continue
-        log(f"Downloading {name} from ByteDance/DreamLite2 -> {models_dir}")
-        models_dir.mkdir(parents=True, exist_ok=True)
+        revision = specs[name]
+        log(f"Downloading {name} ({revision} revision) from ByteDance/DreamLite2 -> {dest}")
+        dest.mkdir(parents=True, exist_ok=True)
         snapshot_download(
             repo_id="ByteDance/DreamLite2",
-            allow_patterns=[f"{name}/*"],
-            local_dir=str(models_dir),
+            revision=revision,
+            local_dir=str(dest),
         )
         log(f"Downloaded {name} -> {dest}")
 
