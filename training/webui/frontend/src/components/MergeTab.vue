@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ZenButton,
   ZenField,
@@ -18,29 +18,40 @@ import {
 } from '@nynxz/zenkit-ui'
 import { post } from '../api'
 import { studio } from '../store'
+import { MODEL_DEFAULTS, MODEL_LABELS, MODEL_OPTIONS, type ModelKind } from '../presets'
 import LogPanel from './LogPanel.vue'
 
 const busy = ref(false)
 const message = ref('')
 const messageKind = ref<'ok' | 'warn' | 'danger' | ''>('')
 
-const cfg = reactive({
-  checkpoint: '',
-  adapter: '',
-  output: '',
-  scale: 1.0,
-  dtype: 'bf16',
-  mode: 'bundle',
-  overwrite: true,
-  dreamlite_repo: '',
-})
+const cfg = studio.forms.merge
+
+function checkpointFor(kind: ModelKind) {
+  return kind === 'mobile' ? studio.paths.mobile_checkpoint : studio.paths.base_checkpoint
+}
+function outputFor(kind: ModelKind) {
+  return kind === 'mobile' ? studio.paths.merged_mobile_dir : studio.paths.merged_base_dir
+}
 
 onMounted(() => {
-  cfg.checkpoint = studio.paths.mobile_checkpoint
-  cfg.adapter = studio.paths.adapter_dir
-  cfg.output = studio.paths.merged_mobile_dir
-  cfg.dreamlite_repo = studio.paths.dreamlite_repo
+  if (!cfg.checkpoint) cfg.checkpoint = checkpointFor(cfg.model_kind)
+  if (!cfg.adapter) cfg.adapter = studio.paths.adapter_dir
+  if (!cfg.output) cfg.output = outputFor(cfg.model_kind)
 })
+
+watch(
+  () => cfg.model_kind,
+  (kind, old) => {
+    if (!old || kind === old) return
+    const modelKind = kind as ModelKind
+    cfg.checkpoint = checkpointFor(modelKind)
+    cfg.output = outputFor(modelKind)
+    Object.assign(cfg, MODEL_DEFAULTS[modelKind].merge)
+    message.value = `${MODEL_LABELS[modelKind]} merge preset applied: ${modelKind === 'mobile' ? 'Mobile' : 'Base'} checkpoint → ${cfg.output}.`
+    messageKind.value = 'ok'
+  },
+)
 
 const job = computed(() => studio.jobs.merge || null)
 const active = computed(() => !!studio.active && studio.active.kind === 'merge')
@@ -61,7 +72,7 @@ async function start() {
   busy.value = true
   message.value = ''
   try {
-    await post('/api/merge/start', { ...cfg, name: cfg.output.split(/[\\/]/).filter(Boolean).pop() || 'merge' })
+    await post('/api/merge/start', { ...cfg, dreamlite_repo: studio.paths.dreamlite_repo, name: cfg.output.split(/[\\/]/).filter(Boolean).pop() || 'merge' })
     message.value = 'Merge job started.'
     messageKind.value = 'ok'
     await studio.poll()
@@ -112,6 +123,9 @@ async function stop() {
                 <ZenSection title="Merge target" icon="mdi mdi-target" :open="true">
                   <template #meta>{{ cfg.mode }}</template>
                   <div class="form-stack">
+                    <ZenField label="Model preset" stack hint="Base → merged base output; Mobile → merged mobile output.">
+                      <ZenSelect v-model="cfg.model_kind" :options="MODEL_OPTIONS" />
+                    </ZenField>
                     <ZenField label="Checkpoint bundle" stack hint="Base or Mobile checkpoint to merge into.">
                       <ZenInput v-model="cfg.checkpoint" />
                     </ZenField>
@@ -122,7 +136,7 @@ async function stop() {
                       <ZenInput v-model="cfg.output" />
                     </ZenField>
                     <ZenField label="DreamLite2 repo" stack>
-                      <ZenInput v-model="cfg.dreamlite_repo" />
+                      <ZenInput v-model="studio.paths.dreamlite_repo" />
                     </ZenField>
                   </div>
                 </ZenSection>

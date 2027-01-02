@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ZenButton,
   ZenField,
@@ -8,6 +8,7 @@ import {
   ZenScroll,
   ZenSection,
   ZenSections,
+  ZenSelect,
   ZenSplit,
   ZenSwitch,
   ZenToolbar,
@@ -15,33 +16,42 @@ import {
 } from '@nynxz/zenkit-ui'
 import { post } from '../api'
 import { studio } from '../store'
+import { MODEL_LABELS, MODEL_OPTIONS, type ModelKind } from '../presets'
 import LogPanel from './LogPanel.vue'
 
 const busy = ref(false)
 const message = ref('')
 const messageKind = ref<'ok' | 'warn' | 'danger' | ''>('')
 
-const cfg = reactive({
-  merged_bundle: '',
-  reference_bundle: '',
-  base_bundle: '',
-  output: '',
-  work_dir: '',
-  block: 32,
-  min_cos: 0.995,
-  strict: false,
-  keep_work: false,
-  dry_run: false,
-})
+const cfg = studio.forms.export
 
-function defaultsFromPaths() {
-  cfg.merged_bundle = studio.paths.merged_mobile_dir
-  cfg.reference_bundle = studio.paths.mobile_checkpoint
-  cfg.base_bundle = studio.paths.android_base_bundle
-  cfg.output = `${studio.paths.android_dir}/DreamLite2-android-lora.bin`
-  cfg.work_dir = `${studio.paths.android_dir}/work`
+function applyModelPaths(kind: ModelKind, force = false) {
+  const mobile = kind === 'mobile'
+  if (force || !cfg.merged_bundle) {
+    cfg.merged_bundle = mobile ? studio.paths.merged_mobile_dir : studio.paths.merged_base_dir
+  }
+  if (force || !cfg.reference_bundle) {
+    cfg.reference_bundle = mobile ? studio.paths.mobile_checkpoint : studio.paths.base_checkpoint
+  }
+  if (force || !cfg.base_bundle) cfg.base_bundle = studio.paths.android_base_bundle
+  if (force || !cfg.output) {
+    cfg.output = `${studio.paths.android_dir}/DreamLite2-android-${mobile ? 'lora' : 'base-lora'}.bin`
+  }
+  if (force || !cfg.work_dir) cfg.work_dir = `${studio.paths.android_dir}/${mobile ? 'work' : 'work-base'}`
 }
-onMounted(defaultsFromPaths)
+
+onMounted(() => applyModelPaths(cfg.model_kind))
+
+watch(
+  () => cfg.model_kind,
+  (kind, old) => {
+    if (!old || kind === old) return
+    const modelKind = kind as ModelKind
+    applyModelPaths(modelKind, true)
+    message.value = `${MODEL_LABELS[modelKind]} export preset applied: merged ${modelKind} bundle → ${cfg.output}.`
+    messageKind.value = 'ok'
+  },
+)
 
 const job = computed(() => studio.jobs.export || null)
 const active = computed(() => !!studio.active && studio.active.kind === 'export')
@@ -112,10 +122,13 @@ async function stop() {
               <ZenSections>
                 <ZenSection title="Inputs" icon="mdi mdi-package-variant-closed" :open="true">
                   <div class="form-stack">
-                    <ZenField label="Merged mobile bundle" stack hint="Merged bundle, transformer dir, or safetensors file.">
+                    <ZenField label="Model preset" stack hint="Mobile is the standard Android target; Base exports merged Base using Base as reference.">
+                      <ZenSelect v-model="cfg.model_kind" :options="MODEL_OPTIONS" />
+                    </ZenField>
+                    <ZenField label="Merged bundle to export" stack hint="Merged bundle, transformer dir, or safetensors file.">
                       <ZenInput v-model="cfg.merged_bundle" />
                     </ZenField>
-                    <ZenField label="Reference original mobile bundle" stack hint="Used to match ONNX nodes and detect changed keys.">
+                    <ZenField label="Reference original bundle" stack hint="Used to match ONNX nodes and detect changed keys.">
                       <ZenInput v-model="cfg.reference_bundle" />
                     </ZenField>
                     <ZenField label="Original Android DLPK .bin" stack hint="Graph template; auto-downloads if missing.">

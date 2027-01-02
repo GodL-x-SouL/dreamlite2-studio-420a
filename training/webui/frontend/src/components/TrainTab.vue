@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ZenButton,
   ZenCheckbox,
@@ -18,6 +18,7 @@ import {
 } from '@nynxz/zenkit-ui'
 import { imageItems, post } from '../api'
 import { studio } from '../store'
+import { DEFAULT_SAMPLE_PROMPTS, MODEL_DEFAULTS, MODEL_LABELS, MODEL_OPTIONS, type ModelKind } from '../presets'
 import ImageGrid from './ImageGrid.vue'
 import LogPanel from './LogPanel.vue'
 import LossChart from './LossChart.vue'
@@ -26,51 +27,19 @@ const busy = ref(false)
 const message = ref('')
 const messageKind = ref<'ok' | 'warn' | 'danger' | ''>('')
 
-const DEFAULT_SAMPLE_PROMPTS =
-  'Close-up portrait of an Indian woman with natural skin texture, clear eyes and a soft smile, window light, 85mm lens.\nFull-body photograph of an Indian man standing naturally, hands and feet visible, natural proportions, 35mm lens.\nClose-up of an Indian couple laughing together, natural teeth and eyes visible, warm light, 50mm lens.'
+const cfg = studio.forms.train
 
-const cfg = reactive({
-  checkpoint: '',
-  dreamlite_repo: '',
-  mode: 'generate',
-  dataset_dir: '',
-  image_fit: 'pad',
-  output_dir: '',
-  cache_dir: '',
-  sample_dir: '',
-  default_prompt: '',
-  resolution: 1024,
-  rank: 16,
-  alpha: 0,
-  dropout: 0.0,
-  target_preset: 'attn_ffn',
-  lr: 0.00005,
-  weight_decay: 0.0001,
-  max_steps: 2000,
-  batch_size: 1,
-  grad_accum: 4,
-  dtype: 'auto',
-  sigma_sampling: 'logit_normal',
-  cfg_dropout: 0.1,
-  save_every: 250,
-  log_every: 10,
-  seed: 42,
-  resume_adapter: '',
-  rebuild_cache: false,
-  no_gradient_checkpointing: false,
-  sample_every: 250,
-  sample_steps: 20,
-  sample_guidance: 7.5,
-  sample_seed: 42,
-  sample_cfg_free: false,
-  sample_prompts: DEFAULT_SAMPLE_PROMPTS,
+const lrE5 = computed({
+  get: () => Number((Number(cfg.lr || 0) * 1e5).toFixed(3)),
+  set: (v: number) => {
+    cfg.lr = Number((Number(v || 0) * 1e-5).toFixed(8))
+  },
 })
 
-const autoPrompts = ref('')
 let promptTimer: ReturnType<typeof setTimeout> | undefined
 
 async function loadDatasetPrompts(force = false) {
-  const dir = (cfg.dataset_dir || '').trim()
+  const dir = (studio.paths.dataset_dir || '').trim()
   if (!dir) return
   try {
     const data = await post('/api/dataset/inspect', { path: dir, mode: cfg.mode })
@@ -82,10 +51,10 @@ async function loadDatasetPrompts(force = false) {
     const untouched =
       !cfg.sample_prompts.trim() ||
       cfg.sample_prompts === DEFAULT_SAMPLE_PROMPTS ||
-      cfg.sample_prompts === autoPrompts.value
+      cfg.sample_prompts === cfg.sample_prompts_auto
     if (force || untouched) {
       cfg.sample_prompts = joined
-      autoPrompts.value = joined
+      cfg.sample_prompts_auto = joined
       message.value = `Loaded ${prompts.length} preview prompt(s) from the dataset.`
       messageKind.value = 'ok'
     }
@@ -95,21 +64,31 @@ async function loadDatasetPrompts(force = false) {
 }
 
 onMounted(async () => {
-  cfg.checkpoint = studio.paths.base_checkpoint
-  cfg.dreamlite_repo = studio.paths.dreamlite_repo
-  cfg.dataset_dir = studio.paths.dataset_dir
-  cfg.output_dir = studio.paths.adapter_dir
-  cfg.cache_dir = studio.paths.cache_dir
-  cfg.sample_dir = studio.paths.sample_dir
+  if (!cfg.checkpoint) {
+    cfg.checkpoint = cfg.model_kind === 'mobile' ? studio.paths.mobile_checkpoint : studio.paths.base_checkpoint
+  }
   await loadDatasetPrompts()
 })
 
 watch(
-  () => cfg.dataset_dir,
+  () => studio.paths.dataset_dir,
   () => {
     if (!studio.ready) return
     if (promptTimer) clearTimeout(promptTimer)
     promptTimer = setTimeout(() => loadDatasetPrompts(false), 500)
+  },
+)
+
+watch(
+  () => cfg.model_kind,
+  (kind, old) => {
+    if (!old || kind === old) return
+    const modelKind = kind as ModelKind
+    const preset = MODEL_DEFAULTS[modelKind]
+    cfg.checkpoint = modelKind === 'mobile' ? studio.paths.mobile_checkpoint : studio.paths.base_checkpoint
+    Object.assign(cfg, preset.train)
+    message.value = `${MODEL_LABELS[modelKind]} preset applied: ${preset.train.sample_steps} preview steps, ${preset.train.sample_cfg_free ? 'CFG-free' : `CFG ${preset.train.sample_guidance}`}, lr ${preset.train.lr.toExponential(2)}, max steps ${preset.train.max_steps}.`
+    messageKind.value = 'ok'
   },
 )
 
@@ -133,7 +112,16 @@ async function start() {
   busy.value = true
   message.value = ''
   try {
-    await post('/api/train/start', { ...cfg, run_name: cfg.output_dir.split(/[\\/]/).filter(Boolean).pop() || 'train' })
+    const outputDir = studio.paths.adapter_dir
+    await post('/api/train/start', {
+      ...cfg,
+      dreamlite_repo: studio.paths.dreamlite_repo,
+      dataset_dir: studio.paths.dataset_dir,
+      output_dir: outputDir,
+      cache_dir: studio.paths.cache_dir,
+      sample_dir: studio.paths.sample_dir,
+      run_name: outputDir.split(/[\\/]/).filter(Boolean).pop() || 'train',
+    })
     message.value = 'Training job started.'
     messageKind.value = 'ok'
     await studio.poll()
@@ -183,11 +171,16 @@ async function stop() {
               <ZenSections>
                 <ZenSection title="Checkpoint & dataset" icon="mdi mdi-cube-outline" :open="true">
                   <div class="form-stack">
-                    <ZenField label="Training checkpoint" stack hint="Base 20-step CFG or Mobile 4-step bundle.">
-                      <ZenInput v-model="cfg.checkpoint" />
-                    </ZenField>
+                    <div class="form-grid">
+                      <ZenField label="Model preset" stack hint="Applies checkpoint, preview steps/CFG, lr and max steps for Base or Mobile.">
+                        <ZenSelect v-model="cfg.model_kind" :options="MODEL_OPTIONS" />
+                      </ZenField>
+                      <ZenField label="Training checkpoint" stack hint="Base 20-step CFG or Mobile 4-step bundle.">
+                        <ZenInput v-model="cfg.checkpoint" />
+                      </ZenField>
+                    </div>
                     <ZenField label="DreamLite2 repo" stack>
-                      <ZenInput v-model="cfg.dreamlite_repo" />
+                      <ZenInput v-model="studio.paths.dreamlite_repo" />
                     </ZenField>
                     <div class="form-grid">
                       <ZenField label="Mode" stack>
@@ -199,7 +192,7 @@ async function stop() {
                     </div>
                     <div class="form-grid">
                       <ZenField label="Dataset directory" stack>
-                        <ZenInput v-model="cfg.dataset_dir" />
+                        <ZenInput v-model="studio.paths.dataset_dir" />
                       </ZenField>
                       <ZenField label="Image fit" stack hint="Pad preserves full hands/body; crop is the legacy square crop.">
                         <ZenSelect
@@ -213,14 +206,14 @@ async function stop() {
                       </ZenField>
                     </div>
                     <ZenField label="Adapter output directory" stack>
-                      <ZenInput v-model="cfg.output_dir" />
+                      <ZenInput v-model="studio.paths.adapter_dir" />
                     </ZenField>
                     <div class="form-grid">
                       <ZenField label="Cache directory" stack>
-                        <ZenInput v-model="cfg.cache_dir" />
+                        <ZenInput v-model="studio.paths.cache_dir" />
                       </ZenField>
                       <ZenField label="Preview samples directory" stack>
-                        <ZenInput v-model="cfg.sample_dir" />
+                        <ZenInput v-model="studio.paths.sample_dir" />
                       </ZenField>
                     </div>
                     <ZenField label="Default caption" stack hint="Used only when sidecar captions are missing.">
@@ -252,8 +245,11 @@ async function stop() {
                       </ZenField>
                     </div>
                     <div class="form-grid">
-                      <ZenField label="Learning rate" stack>
-                        <ZenNumber v-model="cfg.lr" :min="0" :max="0.01" :step="0.00001" :precision="6" />
+                      <ZenField label="Learning rate (×1e-5)" stack hint="Enter 4 for 4e-5, 5 for 5e-5. No tiny decimal typing.">
+                        <div class="slider-row">
+                          <ZenNumber v-model="lrE5" :min="0.1" :max="100" :step="0.5" :precision="2" />
+                          <span class="mono-readout">{{ Number(cfg.lr).toExponential(2) }}</span>
+                        </div>
                       </ZenField>
                       <ZenField label="Weight decay" stack>
                         <ZenNumber v-model="cfg.weight_decay" :min="0" :max="1" :step="0.0001" :precision="5" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   ZenButton,
   ZenField,
@@ -18,6 +18,7 @@ import {
 } from '@nynxz/zenkit-ui'
 import { imageItems, post } from '../api'
 import { studio } from '../store'
+import { MODEL_DEFAULTS, MODEL_LABELS, MODEL_OPTIONS, type ModelKind } from '../presets'
 import ImageGrid from './ImageGrid.vue'
 
 const busy = ref(false)
@@ -29,34 +30,29 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const refData = ref<string | null>(null)
 const refName = ref('')
 
-const cfg = reactive({
-  model_path: '',
-  pipeline_kind: 'auto',
-  dtype: 'auto',
-  steps: 20,
-  adapter_path: '',
-  scale: 1.0,
-  merged_cache_dir: '',
-  dreamlite_repo: '',
-  prompt:
-    'Close-up portrait of an Indian woman with natural skin texture, clear brown eyes and a gentle smile showing natural teeth, soft window light, 85mm lens, sharp detail.',
-  negative_prompt: '',
-  width: 1024,
-  height: 1024,
-  guidance: 7.5,
-  text_guidance: 4.0,
-  image_guidance: 1.5,
-  seed: 42,
-  count: 1,
-  output_dir: '',
-})
+const cfg = studio.forms.inference
+
+function checkpointFor(kind: ModelKind) {
+  return kind === 'mobile' ? studio.paths.mobile_checkpoint : studio.paths.base_checkpoint
+}
 
 onMounted(() => {
-  cfg.model_path = studio.paths.merged_mobile_dir
-  cfg.dreamlite_repo = studio.paths.dreamlite_repo
-  cfg.merged_cache_dir = `${studio.paths.root}/merged/infer_cache`
-  cfg.output_dir = studio.paths.inference_dir
+  if (!cfg.model_path) cfg.model_path = checkpointFor(cfg.model_kind)
+  if (!cfg.merged_cache_dir) cfg.merged_cache_dir = `${studio.paths.root}/merged/infer_cache`
 })
+
+watch(
+  () => cfg.model_kind,
+  (kind, old) => {
+    if (!old || kind === old) return
+    const modelKind = kind as ModelKind
+    const preset = MODEL_DEFAULTS[modelKind].inference
+    cfg.model_path = checkpointFor(modelKind)
+    Object.assign(cfg, preset)
+    message.value = `${MODEL_LABELS[modelKind]} preset applied: ${preset.steps} steps, ${modelKind === 'mobile' ? 'CFG-free' : `CFG ${preset.guidance}`}.`
+    messageKind.value = 'ok'
+  },
+)
 
 const recent = computed(() => imageItems(studio.inferenceRecent))
 
@@ -86,6 +82,8 @@ async function generate() {
   try {
     const data = await post('/api/inference/generate', {
       ...cfg,
+      dreamlite_repo: studio.paths.dreamlite_repo,
+      output_dir: studio.paths.inference_dir,
       reference_image: refData.value,
     })
     generated.value = imageItems(data.saved || [])
@@ -139,7 +137,10 @@ async function unload() {
                 <ZenSection title="Model" icon="mdi mdi-cube-outline" :open="true">
                   <template #meta>{{ cfg.pipeline_kind }}</template>
                   <div class="form-stack">
-                    <ZenField label="Model path" stack hint="Base, Mobile, or merged bundle.">
+                    <ZenField label="Model preset" stack hint="Base: 20 steps, CFG 7.5. Mobile: 4 steps, CFG-free.">
+                      <ZenSelect v-model="cfg.model_kind" :options="MODEL_OPTIONS" />
+                    </ZenField>
+                    <ZenField label="Model path" stack hint="Base, Mobile, or merged bundle. Selecting a preset fills the matching checkpoint.">
                       <ZenInput v-model="cfg.model_path" />
                     </ZenField>
                     <div class="form-grid three">
@@ -166,7 +167,7 @@ async function unload() {
                       <ZenInput v-model="cfg.merged_cache_dir" />
                     </ZenField>
                     <ZenField label="DreamLite2 repo" stack>
-                      <ZenInput v-model="cfg.dreamlite_repo" />
+                      <ZenInput v-model="studio.paths.dreamlite_repo" />
                     </ZenField>
                   </div>
                 </ZenSection>
@@ -193,7 +194,7 @@ async function unload() {
                       </ZenField>
                     </div>
                     <div class="form-grid three">
-                      <ZenField label="CFG guidance" stack>
+                      <ZenField label="CFG guidance (Base)" stack hint="Mobile is CFG-free">
                         <ZenNumber v-model="cfg.guidance" :min="0" :max="20" :step="0.5" />
                       </ZenField>
                       <ZenField label="Text guidance" stack>
@@ -212,7 +213,7 @@ async function unload() {
                       </ZenField>
                     </div>
                     <ZenField label="Output directory" stack>
-                      <ZenInput v-model="cfg.output_dir" />
+                      <ZenInput v-model="studio.paths.inference_dir" />
                     </ZenField>
                     <ZenField label="Reference image" stack hint="Optional — switches generation to edit mode.">
                       <div class="ref-row">

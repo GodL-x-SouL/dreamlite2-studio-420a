@@ -1,5 +1,25 @@
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { api, post } from './api'
+import {
+  defaultExportForm,
+  defaultInferenceForm,
+  defaultMergeForm,
+  defaultTrainForm,
+  defaultWorkspaceForm,
+} from './presets'
+
+const STORAGE_KEY = 'dreamlite2-studio-context-v1'
+
+function readSavedState(): any {
+  if (typeof window === 'undefined') return {}
+  try {
+    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+
+const savedState = readSavedState()
 
 export interface JobState {
   id?: string
@@ -33,10 +53,17 @@ export const studio = reactive({
   ready: false,
   error: '',
   loading: false,
-  tab: 'workspace',
+  tab: savedState.tab || 'workspace',
   themeId: 'midnight',
   themeMode: 'dark',
-  paths: { ...emptyPaths },
+  paths: { ...emptyPaths, ...(savedState.paths || {}) },
+  forms: {
+    train: { ...defaultTrainForm, ...(savedState.forms?.train || {}) },
+    inference: { ...defaultInferenceForm, ...(savedState.forms?.inference || {}) },
+    merge: { ...defaultMergeForm, ...(savedState.forms?.merge || {}) },
+    export: { ...defaultExportForm, ...(savedState.forms?.export || {}) },
+  },
+  workspace: { ...defaultWorkspaceForm, ...(savedState.workspace || {}) },
   runtime: {
     gpu: { available: false, name: 'CPU', vram: '', torch: '' },
     drive_mounted: false,
@@ -59,7 +86,14 @@ export const studio = reactive({
     try {
       const data = await api('/api/bootstrap')
       if (!studio.ready) {
-        Object.assign(studio.paths, emptyPaths, data.defaults || {})
+        const defaults = { ...emptyPaths, ...(data.defaults || {}) }
+        if (savedState.paths) {
+          for (const [key, value] of Object.entries(defaults)) {
+            if (!(studio.paths as any)[key]) (studio.paths as any)[key] = value
+          }
+        } else {
+          Object.assign(studio.paths, defaults)
+        }
       }
       studio.runtime = data.runtime
       studio.ready = true
@@ -134,3 +168,17 @@ export const studio = reactive({
     return post('/api/jobs/stop', {})
   },
 })
+
+if (typeof window !== 'undefined') {
+  watch(
+    () => ({ tab: studio.tab, paths: studio.paths, forms: studio.forms, workspace: studio.workspace }),
+    (state) => {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      } catch {
+        // Private mode or quota limits: tab state still lives in memory.
+      }
+    },
+    { deep: true },
+  )
+}

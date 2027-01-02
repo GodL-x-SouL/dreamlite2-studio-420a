@@ -24,7 +24,6 @@ const messageKind = ref<'ok' | 'warn' | 'danger' | ''>('')
 const prepareRows = ref<any[]>([])
 const checks = ref<any[]>([])
 const mountMsg = ref('')
-const dsMode = ref('generate')
 const dsSummary = ref('')
 const dsGallery = ref<any[]>([])
 const dsCount = ref('0')
@@ -91,7 +90,7 @@ async function mountDrive() {
 async function inspect() {
   dsBusy.value = true
   try {
-    const data = await post('/api/dataset/inspect', { path: studio.paths.dataset_dir, mode: dsMode.value })
+    const data = await post('/api/dataset/inspect', { path: studio.paths.dataset_dir, mode: studio.workspace.dsMode })
     dsSummary.value = data.summary || ''
     dsGallery.value = data.gallery || []
     dsCount.value = String(data.count ?? data.gallery?.length ?? 0)
@@ -262,7 +261,7 @@ async function inspect() {
                   <span class="tb-meta">{{ dsCount }} samples</span>
                 </div>
                 <ZenRow :gap="6" style="margin-bottom: 8px">
-                  <ZenSelect v-model="dsMode" :options="[{ value: 'generate', label: 'Generate (T2I)' }, { value: 'edit', label: 'Edit (source → target)' }]" style="min-width: 190px" />
+                  <ZenSelect v-model="studio.workspace.dsMode" :options="[{ value: 'generate', label: 'Generate (T2I)' }, { value: 'edit', label: 'Edit (source → target)' }]" style="min-width: 190px" />
                   <ZenButton variant="primary" icon="mdi mdi-magnify" :disabled="dsBusy" @click="inspect">
                     {{ dsBusy ? 'Inspecting…' : 'Inspect dataset' }}
                   </ZenButton>

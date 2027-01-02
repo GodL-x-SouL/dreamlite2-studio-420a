@@ -121,6 +121,13 @@ python training/webui/server.py --host 127.0.0.1 --port 7860
 
 Or run `colab_launch.py --no-mount-drive --no-share`.
 
+## Persistent UI context & model presets
+
+- Tab forms, workspace paths, the selected tab and auto-loaded preview prompts are stored in the browser's `localStorage` (`dreamlite2-studio-context-v1`), so switching tabs or refreshing the page keeps your settings and paths instead of resetting them.
+- **Base / Mobile presets** are available on Train, Merge, Android Export and Inference Studio. Selecting Base applies the 20-step CFG defaults (preview steps 20, CFG 7.5, lr 5e-5, max steps 2000, CFG dropout 0.1, Base checkpoint, merged base output, Base inference pipeline). Selecting Mobile applies the 4-step CFG-free defaults (preview steps 4, guidance 1.0, CFG-free on, lr 1.5e-5, max steps 600, CFG dropout 0.0, Mobile checkpoint, merged mobile output, Mobile inference pipeline). Dataset/output paths, prompts and LoRA rank are preserved when switching presets.
+- The Train learning-rate field is entered in **×1e-5 units**: enter `4` for `4e-5` or `5` for `5e-5`, with a live scientific-notation readout next to the input. This avoids the old `0.000050` field where the value was hard to read or edit.
+- Android Export defaults to Mobile (the standard Android target); selecting Base uses the merged Base bundle with the Base checkpoint as reference and writes a `DreamLite2-android-base-lora.bin` output.
+
 ## Training tab
 
 - Checkpoint: Base bundle (20-step CFG) or Mobile bundle (4-step CFG-free). Bundle must contain `transformer/diffusion_pytorch_model.safetensors`, `text_encoder/`, `tokenizer/`, `vae/`.
