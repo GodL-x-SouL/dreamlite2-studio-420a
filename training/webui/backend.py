@@ -585,7 +585,10 @@ def _base_python() -> str:
 def start_training(cfg: dict, jobs: JobManager, log_dir: str) -> Job:
     if jobs.active() is not None:
         raise RuntimeError(f"Another job is already running: {jobs.job.kind} / {jobs.job.name}")
-    data_dir = expand_path(cfg["data_dir"])
+    raw_data_dir = cfg.get("data_dir") or cfg.get("dataset_dir") or ""
+    if not str(raw_data_dir).strip():
+        raise RuntimeError("Dataset directory is empty; set it in the Workspace or Train tab.")
+    data_dir = expand_path(str(raw_data_dir))
     if not data_dir.is_dir():
         raise RuntimeError(f"Dataset folder does not exist: {data_dir}")
     checkpoint = expand_path(cfg["checkpoint"])
