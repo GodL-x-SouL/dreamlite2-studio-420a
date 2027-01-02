@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   ZenButton,
   ZenCheckbox,
@@ -26,11 +26,15 @@ const busy = ref(false)
 const message = ref('')
 const messageKind = ref<'ok' | 'warn' | 'danger' | ''>('')
 
+const DEFAULT_SAMPLE_PROMPTS =
+  'Close-up portrait of an Indian woman with natural skin texture, clear eyes and a soft smile, window light, 85mm lens.\nFull-body photograph of an Indian man standing naturally, hands and feet visible, natural proportions, 35mm lens.\nClose-up of an Indian couple laughing together, natural teeth and eyes visible, warm light, 50mm lens.'
+
 const cfg = reactive({
   checkpoint: '',
   dreamlite_repo: '',
   mode: 'generate',
   dataset_dir: '',
+  image_fit: 'pad',
   output_dir: '',
   cache_dir: '',
   sample_dir: '',
@@ -59,18 +63,55 @@ const cfg = reactive({
   sample_guidance: 7.5,
   sample_seed: 42,
   sample_cfg_free: false,
-  sample_prompts:
-    'Close-up portrait of an Indian woman with natural skin texture, clear eyes and a soft smile, window light, 85mm lens.\nFull-body photograph of an Indian man standing naturally, hands and feet visible, natural proportions, 35mm lens.\nClose-up of an Indian couple laughing together, natural teeth and eyes visible, warm light, 50mm lens.',
+  sample_prompts: DEFAULT_SAMPLE_PROMPTS,
 })
 
-onMounted(() => {
+const autoPrompts = ref('')
+let promptTimer: ReturnType<typeof setTimeout> | undefined
+
+async function loadDatasetPrompts(force = false) {
+  const dir = (cfg.dataset_dir || '').trim()
+  if (!dir) return
+  try {
+    const data = await post('/api/dataset/inspect', { path: dir, mode: cfg.mode })
+    const prompts = Array.isArray(data.sample_prompts)
+      ? data.sample_prompts.filter((p: any) => typeof p === 'string' && p.trim())
+      : []
+    if (!prompts.length) return
+    const joined = prompts.join('\n')
+    const untouched =
+      !cfg.sample_prompts.trim() ||
+      cfg.sample_prompts === DEFAULT_SAMPLE_PROMPTS ||
+      cfg.sample_prompts === autoPrompts.value
+    if (force || untouched) {
+      cfg.sample_prompts = joined
+      autoPrompts.value = joined
+      message.value = `Loaded ${prompts.length} preview prompt(s) from the dataset.`
+      messageKind.value = 'ok'
+    }
+  } catch {
+    // Dataset folder may not exist yet while the user is typing a path.
+  }
+}
+
+onMounted(async () => {
   cfg.checkpoint = studio.paths.base_checkpoint
   cfg.dreamlite_repo = studio.paths.dreamlite_repo
   cfg.dataset_dir = studio.paths.dataset_dir
   cfg.output_dir = studio.paths.adapter_dir
   cfg.cache_dir = studio.paths.cache_dir
   cfg.sample_dir = studio.paths.sample_dir
+  await loadDatasetPrompts()
 })
+
+watch(
+  () => cfg.dataset_dir,
+  () => {
+    if (!studio.ready) return
+    if (promptTimer) clearTimeout(promptTimer)
+    promptTimer = setTimeout(() => loadDatasetPrompts(false), 500)
+  },
+)
 
 const job = computed(() => studio.jobs.train || null)
 const active = computed(() => !!studio.active && studio.active.kind === 'train')
@@ -156,9 +197,21 @@ async function stop() {
                         <ZenSelect v-model="cfg.dtype" :options="['auto', 'fp16', 'bf16', 'fp32']" />
                       </ZenField>
                     </div>
-                    <ZenField label="Dataset directory" stack>
-                      <ZenInput v-model="cfg.dataset_dir" />
-                    </ZenField>
+                    <div class="form-grid">
+                      <ZenField label="Dataset directory" stack>
+                        <ZenInput v-model="cfg.dataset_dir" />
+                      </ZenField>
+                      <ZenField label="Image fit" stack hint="Pad preserves full hands/body; crop is the legacy square crop.">
+                        <ZenSelect
+                          v-model="cfg.image_fit"
+                          :options="[
+                            { value: 'pad', label: 'Pad (preserve full image)' },
+                            { value: 'crop', label: 'Center crop (legacy)' },
+                            { value: 'stretch', label: 'Stretch' },
+                          ]"
+                        />
+                      </ZenField>
+                    </div>
                     <ZenField label="Adapter output directory" stack>
                       <ZenInput v-model="cfg.output_dir" />
                     </ZenField>
@@ -273,6 +326,12 @@ async function stop() {
                     <ZenField label="Preview prompts (one per line)" stack>
                       <ZenInput v-model="cfg.sample_prompts" type="textarea" :rows="4" />
                     </ZenField>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                      <ZenButton icon="mdi mdi-database-import-outline" :disabled="busy" @click="loadDatasetPrompts(true)">
+                        Load prompts from dataset
+                      </ZenButton>
+                      <span class="tb-meta">Auto-loads sampler_prompts.txt when present in the dataset folder.</span>
+                    </div>
                   </div>
                 </ZenSection>
               </ZenSections>

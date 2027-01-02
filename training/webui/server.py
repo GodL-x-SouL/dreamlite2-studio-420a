@@ -249,7 +249,12 @@ def api_dataset_inspect(body: dict = Body(...)):
     path = str(body.get("path", ""))
     mode = str(body.get("mode", "generate"))
     summary, gallery, count = backend.inspect_dataset(path, mode)
-    return {"summary": summary, "gallery": gallery_items(gallery), "count": count}
+    return {
+        "summary": summary,
+        "gallery": gallery_items(gallery),
+        "count": count,
+        "sample_prompts": backend.dataset_sample_prompts(path),
+    }
 
 
 @app.post("/api/train/start")

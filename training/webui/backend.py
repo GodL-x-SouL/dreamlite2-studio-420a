@@ -230,6 +230,34 @@ def scan_checkpoints(paths: dict[str, str]) -> list[str]:
     return found
 
 
+def dataset_sample_prompts(path: str) -> list[str]:
+    """Read dataset-provided preview prompts (sampler_prompts.txt / .json)."""
+    data_dir = expand_path(path)
+    if not data_dir.is_dir():
+        return []
+    prompts: list[str] = []
+    for name in ("sampler_prompts.txt", "sample_prompts.txt"):
+        candidate = data_dir / name
+        if candidate.is_file():
+            for line in candidate.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    prompts.append(line)
+            if prompts:
+                return prompts
+    candidate = data_dir / "sampler_prompts.json"
+    if candidate.is_file():
+        try:
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+            for item in payload if isinstance(payload, list) else []:
+                text = item.get("prompt") if isinstance(item, dict) else item
+                if isinstance(text, str) and text.strip():
+                    prompts.append(text.strip())
+        except Exception:
+            pass
+    return prompts
+
+
 def inspect_dataset(path: str, mode: str = "generate", limit: int = 16) -> tuple[str, list[tuple[str, str]], str]:
     data_dir = expand_path(path)
     if not data_dir.is_dir():
@@ -289,6 +317,9 @@ def inspect_dataset(path: str, mode: str = "generate", limit: int = 16) -> tuple
     if rows:
         avg_words = sum(len(str(r.get("text") or r.get("caption") or r.get("prompt") or "").split()) for r in rows) / max(1, len(rows))
         summary += f" · **avg caption words:** {avg_words:.1f}"
+    preview_prompts = dataset_sample_prompts(path)
+    if preview_prompts:
+        summary += f" · **preview prompts:** {len(preview_prompts)} (`sampler_prompts.txt`)"
     if not rows:
         summary += "\n\nNo `metadata.jsonl` or image files found. Expected `metadata.jsonl` rows like `{\"file\": \"x.jpg\", \"text\": \"caption\"}` or image + `.txt` sidecars."
     return summary, gallery, str(len(rows))
@@ -600,6 +631,9 @@ def start_training(cfg: dict, jobs: JobManager, log_dir: str) -> Job:
         raise RuntimeError(f"DreamLite2 repo not found (expected dreamlite2/ inside): {repo}")
     output_dir = expand_path(cfg["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
+    image_fit = str(cfg.get("image_fit", "pad") or "pad")
+    if image_fit not in {"pad", "crop", "stretch"}:
+        raise RuntimeError(f"Invalid image_fit: {image_fit!r} (use pad, crop or stretch)")
     sample_dir = expand_path(cfg["sample_dir"]) if cfg.get("sample_dir") else output_dir / "samples"
     sample_dir.mkdir(parents=True, exist_ok=True)
     cache_dir = expand_path(cfg["cache_dir"]) if cfg.get("cache_dir") else None
@@ -614,6 +648,7 @@ def start_training(cfg: dict, jobs: JobManager, log_dir: str) -> Job:
         "--data_dir", str(data_dir),
         "--output_dir", str(output_dir),
         "--resolution", str(int(cfg.get("resolution", 1024))),
+        "--image_fit", image_fit,
         "--rank", str(int(cfg.get("rank", 16))),
         "--dropout", str(float(cfg.get("dropout", 0.0))),
         "--target_preset", str(cfg.get("target_preset", "attn_ffn")),
@@ -649,6 +684,8 @@ def start_training(cfg: dict, jobs: JobManager, log_dir: str) -> Job:
     sample_every = int(cfg.get("sample_every", 0) or 0)
     if sample_every > 0:
         prompts = [ln.strip() for ln in str(cfg.get("sample_prompts", "")).splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        if not prompts:
+            prompts = dataset_sample_prompts(str(data_dir))
         if not prompts:
             prompts = ["A detailed close-up portrait of an Indian woman with natural skin texture, soft window light, 85mm lens."]
         prompt_file = output_dir / "sample_prompts.txt"

@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import torch
-from PIL import Image
+from PIL import Image, ImageFilter
 
 WEIGHT_FILE = "diffusion_pytorch_model.safetensors"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -121,15 +121,33 @@ def load_samples(data_dir: Path, mode: str, default_prompt: str | None) -> list[
     return samples
 
 
-def load_image_square(path: Path, resolution: int) -> Image.Image:
+def load_image_square(path: Path, resolution: int, fit: str = "pad") -> Image.Image:
     img = Image.open(path).convert("RGB")
+    if fit == "stretch":
+        return img.resize((resolution, resolution), Image.Resampling.LANCZOS)
     w, h = img.size
-    scale = max(resolution / w, resolution / h)
-    if scale != 1.0:
-        img = img.resize((round(w * scale), round(h * scale)), Image.Resampling.LANCZOS)
-    w, h = img.size
-    left, top = (w - resolution) // 2, (h - resolution) // 2
-    return img.crop((left, top, left + resolution, top + resolution))
+    if fit == "crop":
+        scale = max(resolution / w, resolution / h)
+        if scale != 1.0:
+            img = img.resize((round(w * scale), round(h * scale)), Image.Resampling.LANCZOS)
+        w, h = img.size
+        left, top = (w - resolution) // 2, (h - resolution) // 2
+        return img.crop((left, top, left + resolution, top + resolution))
+    if fit != "pad":
+        raise ValueError(f"Unsupported image fit {fit!r}; use pad, crop or stretch")
+    # Preserve the whole image (hands, wrists, feet) and fill the square with a
+    # blurred cover of the same frame instead of cropping content away.
+    scale = min(resolution / w, resolution / h)
+    new_w, new_h = max(1, round(w * scale)), max(1, round(h * scale))
+    foreground = img.resize((new_w, new_h), Image.Resampling.LANCZOS) if (new_w, new_h) != (w, h) else img.copy()
+    cover_scale = max(resolution / w, resolution / h)
+    cover_w, cover_h = max(resolution, round(w * cover_scale)), max(resolution, round(h * cover_scale))
+    background = img.resize((cover_w, cover_h), Image.Resampling.LANCZOS)
+    left, top = (cover_w - resolution) // 2, (cover_h - resolution) // 2
+    background = background.crop((left, top, left + resolution, top + resolution))
+    background = background.filter(ImageFilter.GaussianBlur(radius=max(8, resolution // 32)))
+    background.paste(foreground, ((resolution - new_w) // 2, (resolution - new_h) // 2))
+    return background
 
 
 # --------------------------------------------------------------------------- #
@@ -228,12 +246,12 @@ def build_cache(samples, mode, res, device, dtype, paths, args) -> list[dict]:
     with torch.no_grad():
         empty_embeds, empty_mask = encode([""], tokenizer, text_encoder, device, dtype)
         for i, s in enumerate(samples):
-            target = load_image_square(s.target, res)
+            target = load_image_square(s.target, res, getattr(args, "image_fit", "pad"))
             lat = encode_reference_images([target], vae, height=res, width=res, device=device, dtype=dtype)[0]
             refs = []
             if mode == "edit":
                 assert s.source is not None
-                src = load_image_square(s.source, res)
+                src = load_image_square(s.source, res, getattr(args, "image_fit", "pad"))
                 refs = encode_reference_images([src], vae, height=res, width=res, device=device, dtype=dtype)
             embeds, mask = encode([s.prompt], tokenizer, text_encoder, device, dtype)
             cache.append({
@@ -252,19 +270,47 @@ def build_cache(samples, mode, res, device, dtype, paths, args) -> list[dict]:
     return cache
 
 
+def dataset_fingerprint(samples: list[Sample], mode: str) -> str:
+    digest = hashlib.sha256()
+    digest.update(mode.encode("utf-8"))
+    for sample in samples:
+        digest.update(str(sample.prompt).encode("utf-8"))
+        for path in (sample.target, sample.source):
+            if path is None:
+                continue
+            stat = path.stat()
+            digest.update(str(path.resolve()).encode("utf-8"))
+            digest.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode("ascii"))
+    return digest.hexdigest()
+
+
 def load_or_build_cache(samples, mode, res, device, dtype, paths, args):
     if not args.cache_dir:
         return build_cache(samples, mode, res, device, dtype, paths, args)
     cache_file = Path(args.cache_dir) / f"cache-{mode}-{res}px.pt"
+    fingerprint = dataset_fingerprint(samples, mode)
+    fit = getattr(args, "image_fit", "pad")
     if cache_file.is_file() and not args.rebuild_cache:
         blob = torch.load(cache_file, map_location="cpu", weights_only=True)
-        if blob.get("mode") == mode and blob.get("resolution") == res and len(blob["samples"]) == len(samples):
+        if (
+            blob.get("mode") == mode
+            and blob.get("resolution") == res
+            and blob.get("fit") == fit
+            and blob.get("fingerprint") == fingerprint
+            and len(blob["samples"]) == len(samples)
+        ):
             print(f"Loaded cache {cache_file} ({len(samples)} samples)")
             return blob["samples"]
-        print("Cache mismatch (mode/resolution/count); rebuilding")
+        print("Cache mismatch (dataset/resolution/fit); rebuilding")
     cache = build_cache(samples, mode, res, device, dtype, paths, args)
     cache_file.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"mode": mode, "resolution": res, "samples": cache}, cache_file)
+    torch.save({
+        "mode": mode,
+        "resolution": res,
+        "fit": fit,
+        "fingerprint": fingerprint,
+        "samples": cache,
+    }, cache_file)
     print(f"Saved cache {cache_file}")
     return cache
 
@@ -285,6 +331,31 @@ def parse_sample_prompts(args) -> list[str]:
             line = line.strip()
             if line and not line.startswith("#"):
                 prompts.append(line)
+    if not prompts:
+        dataset_dir = Path(getattr(args, "data_dir", "")).expanduser()
+        for name in ("sampler_prompts.txt", "sample_prompts.txt"):
+            candidate = dataset_dir / name
+            if candidate.is_file():
+                for line in candidate.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        prompts.append(line)
+                if prompts:
+                    print(f"Using dataset preview prompts: {candidate}")
+                    break
+        if not prompts:
+            candidate = dataset_dir / "sampler_prompts.json"
+            if candidate.is_file():
+                try:
+                    payload = json.loads(candidate.read_text(encoding="utf-8"))
+                    for item in payload if isinstance(payload, list) else []:
+                        text = item.get("prompt") if isinstance(item, dict) else item
+                        if isinstance(text, str) and text.strip():
+                            prompts.append(text.strip())
+                except Exception as e:
+                    print(f"WARNING: could not read {candidate}: {e}")
+                if prompts:
+                    print(f"Using dataset preview prompts: {candidate}")
     return prompts
 
 
@@ -335,12 +406,20 @@ def prepare_sample_conditioning(args, paths, device, dtype):
     return items
 
 
+class _AttrConfig(dict):
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+
 class _SampleTransformer:
     """Expose the live PEFT model with the base transformer config for sampling."""
 
     def __init__(self, model, config):
         self.model = model
-        self.config = config
+        self.config = config if hasattr(config, "in_channels") else _AttrConfig(config)
 
     def __call__(self, *args, **kwargs):
         return self.model(*args, **kwargs)
@@ -480,6 +559,8 @@ def parse_args():
     p.add_argument("--default_prompt", default=None, help="Fallback caption when a .txt sidecar is missing")
     p.add_argument("--output_dir", required=True)
     p.add_argument("--resolution", type=int, default=1024)
+    p.add_argument("--image_fit", choices=["pad", "crop", "stretch"], default="pad",
+                   help="Fit non-square training images to the square canvas: pad preserves full hands/body, crop is the legacy center crop")
     p.add_argument("--rank", type=int, default=16)
     p.add_argument("--alpha", type=int, default=None, help="LoRA alpha (default: rank)")
     p.add_argument("--dropout", type=float, default=0.0)

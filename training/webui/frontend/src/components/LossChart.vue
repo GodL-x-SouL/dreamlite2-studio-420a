@@ -94,6 +94,7 @@ const geometry = computed(() => {
         <span class="v">{{ Math.round(stats.elapsed) }}s</span>
       </div>
     </div>
+    <div class="loss-hint">Flow-matching MSE is noise-dominated; a flat-looking curve is normal. Judge progress with preview samples against a baseline.</div>
     <svg class="loss-svg" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" role="img" aria-label="Training loss">
       <defs>
         <linearGradient id="lossFill" x1="0" y1="0" x2="0" y2="1">
@@ -162,6 +163,12 @@ const geometry = computed(() => {
 }
 .loss-stat .v.warn {
   color: var(--zen-warn);
+}
+.loss-hint {
+  padding: 7px 12px 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--zen-muted);
 }
 .loss-svg {
   display: block;
